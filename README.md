@@ -12,11 +12,29 @@ Bluetooth LE with a custom Nintendo protocol, and over USB-C it stays silent
 until it receives a proprietary handshake. This tool sends that handshake so
 the controller becomes a normal HID device that Steam and other apps can read.
 
-## Usage
+## Quick start
+
+**Wired play** (no Apple Developer account needed):
 
 ```sh
 swift build -c release
-.build/release/procon2 <command>
+sudo cp .build/release/procon2 /usr/local/bin/   # or /opt/homebrew/bin
+procon2 enable      # with the controller plugged in via USB-C
+procon2 monitor     # verify input, then play in Steam/Chrome/emulators
+```
+
+**Wireless play** additionally needs the DriverKit virtual gamepad — see
+[CONTRIBUTING.md](CONTRIBUTING.md) for build/signing steps (requires a paid
+Apple Developer membership). Once the driver is approved:
+
+```sh
+procon2 bridge      # controller in pairing mode: hold sync until LEDs sweep
+```
+
+## Usage
+
+```sh
+procon2 <command>
 ```
 
 | Command | What it does |
@@ -116,6 +134,22 @@ ProCon 2 ──BLE──▶ procon2 bridge ──feature report 0x7F──▶ Vi
   idle-frame safety stop). Feels identical to wired.
 - [ ] Gyro/IMU forwarding over the bridge
 - [ ] Battery level reporting
+
+## Credits & disclaimer
+
+Protocol knowledge builds on
+[ikz87/NSW2-controller-enabler](https://github.com/ikz87/NSW2-controller-enabler),
+[Nohzockt/Switch2-Controllers](https://github.com/Nohzockt/Switch2-Controllers),
+[HandheldLegend/procon2tool](https://handheldlegend.github.io/procon2tool/), and
+especially [darthcloud/BlueRetro](https://github.com/darthcloud/BlueRetro) —
+plus measurements from real hardware documented here and in
+`procon2-mapping.json`.
+
+This project is not affiliated with or endorsed by Nintendo. "Nintendo
+Switch" is a trademark of Nintendo. Use at your own risk; poking undocumented
+firmware commands can change controller state (see CONTRIBUTING.md).
+
+Licensed under the [MIT License](LICENSE).
 - [x] Player LED over BLE — solved via [BlueRetro](https://github.com/darthcloud/BlueRetro)'s
   sw2 implementation (the authoritative SW2 BLE reference). Key facts:
   - BLE commands use the **same IDs as USB** and the same `0x91` request
