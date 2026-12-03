@@ -34,37 +34,6 @@ final class BLEController: NSObject {
     /// tagged with a short UUID prefix so channels can be told apart.
     var onCommandResponse: ((String, [UInt8]) -> Void)?
 
-    /// BLE input notification layout (differs from USB!):
-    ///   [4..7]  button field, little-endian u32, BLE bit order
-    ///   [10..15] sticks, packed 12-bit
-    /// BLE button bits: 0=Y 1=X 2=B 3=A 6=R 7=ZR 8=− 9=+ 10=RStick 11=LStick
-    ///   12=Home 13=Capture 14=C 16=Down 17=Up 18=Right 19=Left 22=L 23=ZL 24=GR 25=GL
-    static func translate(bleData data: [UInt8]) -> InputReport? {
-        guard data.count >= 16 else { return nil }
-        let bits = UInt32(data[4]) | UInt32(data[5]) << 8 | UInt32(data[6]) << 16 | UInt32(data[7]) << 24
-
-        // Map BLE bit positions onto the USB SW2Buttons flags so the rest of
-        // the pipeline (display, virtual device) speaks one language.
-        let pairs: [(Int, SW2Buttons)] = [
-            (0, .y), (1, .x), (2, .b), (3, .a), (6, .r), (7, .zr),
-            (8, .minus), (9, .plus), (10, .rStick), (11, .lStick),
-            (12, .home), (13, .capture), (14, .c),
-            (16, .dpadDown), (17, .dpadUp), (18, .dpadRight), (19, .dpadLeft),
-            (22, .l), (23, .zl), (24, .gr), (25, .gl),
-        ]
-        var buttons = SW2Buttons()
-        for (bit, flag) in pairs where bits & (1 << UInt32(bit)) != 0 {
-            buttons.insert(flag)
-        }
-
-        let lx = Int(data[10]) | (Int(data[11] & 0x0F) << 8)
-        let ly = Int(data[11] >> 4) | (Int(data[12]) << 4)
-        let rx = Int(data[13]) | (Int(data[14] & 0x0F) << 8)
-        let ry = Int(data[14] >> 4) | (Int(data[15]) << 4)
-
-        return InputReport(buttons: buttons, leftStick: (lx, ly), rightStick: (rx, ry), raw: data)
-    }
-
     func start(onReady: (() -> Void)? = nil, onReport: @escaping ([UInt8]) -> Void) {
         self.onReport = onReport
         self.onReady = onReady

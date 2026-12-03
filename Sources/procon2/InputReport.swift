@@ -57,37 +57,69 @@ struct InputReport {
 
     /// Parse a USB HID input report payload (report-ID byte already stripped).
     ///
-    /// Layout (payload offsets, from NSW2-controller-enabler):
-    ///   [0..1]  counter/timer
-    ///   [2..5]  button field (little-endian u32; bits ≥24 = GL/GR paddles)
-    ///   [5..7]  left stick, packed 12-bit x/y   ← note: byte 5 is shared;
-    ///   [8..10] right stick, packed 12-bit x/y     verified against hardware
+    /// Layout (payload offsets, measured on hardware):
+    ///   [0]     frame counter
+    ///   [2..4]  button field, little-endian, including the GL/GR paddles
+    ///   [5..7]  left stick, packed 12-bit x/y
+    ///   [8..10] right stick, packed 12-bit x/y
     static func parse(payload: [UInt8]) -> InputReport? {
         guard payload.count >= 11 else { return nil }
 
-        // Button field: read 3 bytes (bits 0–23). The GL/GR paddle bits (24/25)
-        // live in the 4th byte over BLE; over USB their location still needs
-        // hardware verification — `procon2 monitor --raw` highlights changing
-        // bytes so we can pin them down.
         let buttonBits = UInt32(payload[2])
             | UInt32(payload[3]) << 8
             | UInt32(payload[4]) << 16
 
-        let ls = unpack12BitPair(payload[5], payload[6], payload[7])
-        let rs = unpack12BitPair(payload[8], payload[9], payload[10])
-
         return InputReport(
             buttons: SW2Buttons(rawValue: buttonBits),
-            leftStick: ls,
-            rightStick: rs,
+            leftStick: unpackStick(payload, at: 5),
+            rightStick: unpackStick(payload, at: 8),
             raw: payload
         )
     }
 
-    private static func unpack12BitPair(_ b0: UInt8, _ b1: UInt8, _ b2: UInt8) -> (x: Int, y: Int) {
-        let x = Int(b0) | (Int(b1 & 0x0F) << 8)
-        let y = Int(b1 >> 4) | (Int(b2) << 4)
-        return (x, y)
+    /// BLE input notification layout (differs from USB!):
+    ///   [4..7]  button field, little-endian u32, BLE bit order
+    ///   [10..15] sticks, packed 12-bit
+    /// BLE button bits: 0=Y 1=X 2=B 3=A 6=R 7=ZR 8=− 9=+ 10=RStick 11=LStick
+    ///   12=Home 13=Capture 14=C 16=Down 17=Up 18=Right 19=Left 22=L 23=ZL 24=GR 25=GL
+    static func parse(bleData data: [UInt8]) -> InputReport? {
+        guard data.count >= 16 else { return nil }
+        let bits = UInt32(data[4]) | UInt32(data[5]) << 8 | UInt32(data[6]) << 16 | UInt32(data[7]) << 24
+
+        // Map BLE bit positions onto the USB SW2Buttons flags so the rest of
+        // the pipeline (display, virtual device) speaks one language.
+        let pairs: [(Int, SW2Buttons)] = [
+            (0, .y), (1, .x), (2, .b), (3, .a), (6, .r), (7, .zr),
+            (8, .minus), (9, .plus), (10, .rStick), (11, .lStick),
+            (12, .home), (13, .capture), (14, .c),
+            (16, .dpadDown), (17, .dpadUp), (18, .dpadRight), (19, .dpadLeft),
+            (22, .l), (23, .zl), (24, .gr), (25, .gl),
+        ]
+        var buttons = SW2Buttons()
+        for (bit, flag) in pairs where bits & (1 << UInt32(bit)) != 0 {
+            buttons.insert(flag)
+        }
+
+        return InputReport(
+            buttons: buttons,
+            leftStick: unpackStick(data, at: 10),
+            rightStick: unpackStick(data, at: 13),
+            raw: data
+        )
+    }
+
+    /// Sticks are two 12-bit values packed into three bytes, on USB and BLE alike.
+    private static func unpackStick(_ data: [UInt8], at i: Int) -> (x: Int, y: Int) {
+        (x: Int(data[i]) | (Int(data[i + 1] & 0x0F) << 8),
+         y: Int(data[i + 1] >> 4) | (Int(data[i + 2]) << 4))
+    }
+
+    static func packStick(_ stick: (x: Int, y: Int), into buf: inout [UInt8], at i: Int) {
+        let x = UInt16(clamping: stick.x) & 0x0FFF
+        let y = UInt16(clamping: stick.y) & 0x0FFF
+        buf[i] = UInt8(x & 0xFF)
+        buf[i + 1] = UInt8((x >> 8) | ((y & 0x0F) << 4))
+        buf[i + 2] = UInt8(y >> 4)
     }
 
     var summaryLine: String {

@@ -79,7 +79,7 @@ enum Bridge {
             }
             log("Bridge is live: wireless controller → virtual gamepad. Ctrl-C to stop.")
         }, onReport: { data in
-            guard let report = BLEController.translate(bleData: data) else { return }
+            guard let report = InputReport.parse(bleData: data) else { return }
 
             pad.postInputReport(usbInputReport(report, counter: frameCounter))
             frameCounter &+= 1
@@ -100,8 +100,8 @@ enum Bridge {
         buf[4] = UInt8((bits >> 8) & 0xFF)
         buf[5] = UInt8((bits >> 16) & 0xFF)
 
-        pack12(report.leftStick.x, report.leftStick.y, into: &buf, at: 6)
-        pack12(report.rightStick.x, report.rightStick.y, into: &buf, at: 9)
+        InputReport.packStick(report.leftStick, into: &buf, at: 6)
+        InputReport.packStick(report.rightStick, into: &buf, at: 9)
         return buf
     }
 
@@ -115,13 +115,5 @@ enum Bridge {
         if usb.count > 17 { out[17] = usb[17] }
         for i in 0..<5 where 18 + i < usb.count { out[18 + i] = usb[18 + i] }
         return out
-    }
-
-    private static func pack12(_ x: Int, _ y: Int, into buf: inout [UInt8], at i: Int) {
-        let cx = UInt16(clamping: x) & 0x0FFF
-        let cy = UInt16(clamping: y) & 0x0FFF
-        buf[i] = UInt8(cx & 0xFF)
-        buf[i + 1] = UInt8((cx >> 8) | ((cy & 0x0F) << 4))
-        buf[i + 2] = UInt8(cy >> 4)
     }
 }

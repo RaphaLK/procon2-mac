@@ -29,12 +29,12 @@ final class InputReportTests: XCTestCase {
         for (bit, button) in expected {
             var data = [UInt8](repeating: 0, count: 16)
             data[4 + bit / 8] = 1 << UInt8(bit % 8)
-            let report = try XCTUnwrap(BLEController.translate(bleData: data))
+            let report = try XCTUnwrap(InputReport.parse(bleData: data))
             XCTAssertEqual(report.buttons, button, "BLE bit \(bit)")
         }
     }
 
     func testRejectsShortBLEReport() {
-        XCTAssertNil(BLEController.translate(bleData: [UInt8](repeating: 0, count: 15)))
+        XCTAssertNil(InputReport.parse(bleData: [UInt8](repeating: 0, count: 15)))
     }
 }

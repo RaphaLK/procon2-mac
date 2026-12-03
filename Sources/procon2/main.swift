@@ -99,7 +99,7 @@ case "ble":
             }
             return
         }
-        guard let report = BLEController.translate(bleData: data) else { return }
+        guard let report = InputReport.parse(bleData: data) else { return }
         if calibration == nil {
             samples.append(report)
             if samples.count == 1 { print("Calibrating stick centers — hands off the sticks...") }
