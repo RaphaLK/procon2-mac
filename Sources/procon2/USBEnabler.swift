@@ -23,6 +23,33 @@ enum EnablerError: Error, CustomStringConvertible {
     }
 }
 
+/// Where commands go: the controller's USB pipes, or a simulated one in tests.
+protocol CommandPipe {
+    /// Returns the number of bytes sent.
+    func send(_ command: [UInt8]) throws -> Int
+    func readReply() -> [UInt8]?
+}
+
+private struct USBCommandPipe: CommandPipe {
+    let outPipe: IOUSBHostPipe
+    let inPipe: IOUSBHostPipe?
+
+    func send(_ command: [UInt8]) throws -> Int {
+        let data = NSMutableData(bytes: command, length: command.count)
+        var transferred: UInt = 0
+        try outPipe.__sendIORequest(with: data, bytesTransferred: &transferred, completionTimeout: 1.0)
+        return Int(transferred)
+    }
+
+    func readReply() -> [UInt8]? {
+        guard let inPipe else { return nil }
+        let response = NSMutableData(length: 64)!
+        var got: UInt = 0
+        try? inPipe.__sendIORequest(with: response, bytesTransferred: &got, completionTimeout: 0.1)
+        return got > 0 ? [UInt8](response.prefix(Int(got))) : nil
+    }
+}
+
 /// Sends the reverse-engineered init sequence over the controller's
 /// vendor-specific USB interface, switching it into HID reporting mode.
 final class USBEnabler {
@@ -58,9 +85,7 @@ final class USBEnabler {
         defer { interface.destroy() }
         let (outAddress, _) = try bulkEndpointAddresses(of: interface)
         let outPipe = try interface.copyPipe(withAddress: Int(outAddress))
-        let data = NSMutableData(bytes: command, length: command.count)
-        var transferred: UInt = 0
-        try outPipe.__sendIORequest(with: data, bytesTransferred: &transferred, completionTimeout: 1.0)
+        _ = try USBCommandPipe(outPipe: outPipe, inPipe: nil).send(command)
         return true
     }
 
@@ -91,38 +116,34 @@ final class USBEnabler {
 
         log("Bulk OUT endpoint 0x\(String(outAddress, radix: 16))" +
             (inAddress.map { ", bulk IN endpoint 0x\(String($0, radix: 16))" } ?? ""))
+        try Self.sendInitSequence(over: USBCommandPipe(outPipe: outPipe, inPipe: inPipe), verbose: verbose)
+        return found.productID
+    }
+
+    static func sendInitSequence(over pipe: CommandPipe, verbose: Bool = false,
+                                 delay: TimeInterval = 0.05) throws {
         log("Sending \(ProCon2.initCommands.count) initialization commands...")
 
         for (i, command) in ProCon2.initCommands.enumerated() {
-            let data = NSMutableData(bytes: command, length: command.count)
-            var transferred: UInt = 0
+            let sent: Int
             do {
-                try outPipe.__sendIORequest(with: data,
-                                            bytesTransferred: &transferred,
-                                            completionTimeout: 1.0)
+                sent = try pipe.send(command)
             } catch {
                 throw EnablerError.commandFailed(index: i, underlying: error)
             }
 
             // Drain the controller's reply (ignored, but keeps the pipe clean).
-            if let inPipe {
-                let response = NSMutableData(length: 64)!
-                var got: UInt = 0
-                try? inPipe.__sendIORequest(with: response,
-                                            bytesTransferred: &got,
-                                            completionTimeout: 0.1)
-                if verbose, got > 0 {
-                    let bytes = response.prefix(Int(got)).map { String(format: "%02X", $0) }.joined(separator: " ")
-                    log("  cmd \(i + 1) → reply [\(got)B] \(bytes)")
-                } else if verbose {
-                    log("  cmd \(i + 1) sent (\(transferred)B), no reply")
-                }
+            let reply = pipe.readReply()
+            if verbose, let reply {
+                let bytes = reply.map { String(format: "%02X", $0) }.joined(separator: " ")
+                log("  cmd \(i + 1) → reply [\(reply.count)B] \(bytes)")
+            } else if verbose {
+                log("  cmd \(i + 1) sent (\(sent)B), no reply")
             }
-            Thread.sleep(forTimeInterval: 0.05)
+            Thread.sleep(forTimeInterval: delay)
         }
 
         log("Initialization sequence complete.")
-        return found.productID
     }
 
     /// Walk the raw configuration descriptor to find the bulk endpoints of the

@@ -35,9 +35,13 @@ prefix before signing.
 
 ## Testing
 
-You need real hardware — a Nintendo Switch 2 Pro Controller (other Switch 2
-controllers likely work for the USB path; reports welcome). Useful tools that
-ship in the CLI:
+`swift test` runs the USB startup sequence against a simulated controller
+(`Tests/procon2Tests/SimulatedController.swift`). It rejects any command that
+isn't on its list, but it can't show how real firmware reacts.
+
+To test against a controller you need real hardware: a Nintendo Switch 2 Pro
+Controller (other Switch 2 controllers likely work for the USB path; reports
+welcome). Useful tools that ship in the CLI:
 
 - `procon2 monitor --raw` — hex view of USB input reports, changed bytes
   highlighted. This is how the USB button table in `docs/reports.md` was measured.
