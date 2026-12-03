@@ -54,6 +54,10 @@ procon2 <command>
 Typical flow: plug the controller in via USB-C → `procon2 enable` →
 `procon2 monitor` to verify → play.
 
+On macOS 27, Steam may not detect the controller when opened normally. Quit
+Steam and start it with `procon2 steam`, which includes a workaround
+[found by Switch2ProMac](https://github.com/YahyaHammoudeh0/Switch2ProMac).
+
 ## Controller reference
 
 - [Hardware](docs/controller.md): specifications, USB IDs and interfaces
