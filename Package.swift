@@ -13,6 +13,11 @@ let package = Package(
                 .linkedFramework("IOUSBHost"),
                 .linkedFramework("CoreBluetooth"),
             ]
-        )
+        ),
+        .testTarget(
+            name: "procon2Tests",
+            dependencies: ["procon2"],
+            path: "Tests/procon2Tests"
+        ),
     ]
 )
