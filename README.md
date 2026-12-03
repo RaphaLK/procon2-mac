@@ -60,7 +60,7 @@ All knowledge comes from community reverse engineering:
 - USB IDs: VID `057E`, PID `2069` (Pro 2), `2073` (NSO GameCube), `2066`/`2067` (Joy-Con 2)
 - Interface 0 = HID (silent until enabled), interface 1 = vendor bulk
   (EP `0x02` OUT / `0x82` IN), interfaces 2-4 = USB audio (headphone jack)
-- Init = 17 commands on the bulk OUT pipe; replies echo the command ID
+- Init = 13 commands on the bulk OUT pipe; replies echo the command ID
   with status `0x01`
 - Input report (ID `0x09`, ~60 Hz), payload offsets after the ID byte:
   - `[0]` frame counter, `[2..4]` button bits (measured on hardware — see below)
