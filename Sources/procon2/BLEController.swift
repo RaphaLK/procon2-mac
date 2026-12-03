@@ -26,6 +26,10 @@ final class BLEController: NSObject {
     private var rumbleChar: CBCharacteristic?
     private var onReport: (([UInt8]) -> Void)?
     private var onReady: (() -> Void)?
+    private var ignoredPeripherals: Set<UUID> = []
+    private var setupTimeout: DispatchWorkItem?
+    /// Called whenever an established or pending connection is lost.
+    var onDisconnect: (() -> Void)?
     /// Called with frames from any non-input notify characteristic (ACKs etc.),
     /// tagged with a short UUID prefix so channels can be told apart.
     var onCommandResponse: ((String, [UInt8]) -> Void)?
@@ -80,6 +84,30 @@ final class BLEController: NSObject {
         guard let peripheral, let rumbleChar else { return }
         peripheral.writeValue(Data(bytes), for: rumbleChar, type: .withoutResponse)
     }
+
+    private func scan() {
+        guard central.state == .poweredOn else { return }
+        central.scanForPeripherals(withServices: nil, options: nil)
+    }
+
+    private func resetConnection() {
+        setupTimeout?.cancel()
+        setupTimeout = nil
+        peripheral = nil
+        inputChar = nil
+        outputChar = nil
+        rumbleChar = nil
+        onDisconnect?()
+    }
+
+    /// Drop a connection that can't be used and look for another controller.
+    private func abandon(_ peripheral: CBPeripheral, ignore: Bool, reason: String) {
+        log("\(reason) — rescanning...")
+        if ignore { ignoredPeripherals.insert(peripheral.identifier) }
+        central.cancelPeripheralConnection(peripheral)
+        resetConnection()
+        scan()
+    }
 }
 
 extension BLEController: CBCentralManagerDelegate, CBPeripheralDelegate {
@@ -88,11 +116,12 @@ extension BLEController: CBCentralManagerDelegate, CBPeripheralDelegate {
         case .poweredOn:
             log("Bluetooth is on — scanning for the controller...")
             log("(Put it in pairing mode: hold the small sync button on top until the LEDs sweep.)")
-            central.scanForPeripherals(withServices: nil, options: nil)
+            scan()
         case .unauthorized:
             fail("Bluetooth permission denied. Allow it in System Settings → Privacy & Security → Bluetooth.")
         case .poweredOff:
             log("Bluetooth is OFF — turn it on in Control Center; scan will start automatically.")
+            resetConnection()
         default:
             break
         }
@@ -100,6 +129,7 @@ extension BLEController: CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        guard self.peripheral == nil, !ignoredPeripherals.contains(peripheral.identifier) else { return }
         let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String)
             ?? peripheral.name ?? ""
         var isController = ["pro controller", "joy-con", "nintendo"].contains { name.lowercased().contains($0) }
@@ -116,6 +146,13 @@ extension BLEController: CBCentralManagerDelegate, CBPeripheralDelegate {
         self.peripheral = peripheral
         peripheral.delegate = self
         central.connect(peripheral, options: nil)
+
+        // CoreBluetooth connection attempts never time out on their own.
+        let timeout = DispatchWorkItem { [weak self] in
+            self?.abandon(peripheral, ignore: false, reason: "Connection timed out")
+        }
+        setupTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: timeout)
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
@@ -125,20 +162,22 @@ extension BLEController: CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral,
                         error: Error?) {
+        guard peripheral == self.peripheral else { return } // already abandoned
         log("Controller disconnected" + (error.map { " (\($0.localizedDescription))" } ?? "") + " — rescanning...")
-        inputChar = nil
-        outputChar = nil
-        central.scanForPeripherals(withServices: nil, options: nil)
+        resetConnection()
+        scan()
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        guard peripheral == self.peripheral else { return }
         log("Connect failed (\(error?.localizedDescription ?? "unknown")) — rescanning...")
-        central.scanForPeripherals(withServices: nil, options: nil)
+        resetConnection()
+        scan()
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard let service = peripheral.services?.first(where: { $0.uuid == Self.nintendoService }) else {
-            log("Nintendo service not found; got: \(peripheral.services?.map(\.uuid.uuidString) ?? [])")
+            abandon(peripheral, ignore: error == nil, reason: "Not a Switch 2 controller (no Nintendo service)")
             return
         }
         peripheral.discoverCharacteristics(nil, for: service)
@@ -162,10 +201,12 @@ extension BLEController: CBCentralManagerDelegate, CBPeripheralDelegate {
         outputChar = chars.first { $0.uuid == Self.commandChar }
         rumbleChar = chars.first { $0.uuid == Self.rumbleCharUUID }
 
-        guard let inputChar else {
-            log("No notify characteristic found in the Nintendo service.")
+        guard inputChar != nil else {
+            abandon(peripheral, ignore: error == nil, reason: "No notify characteristic in the Nintendo service")
             return
         }
+        setupTimeout?.cancel()
+        setupTimeout = nil
         // Subscribe to everything that can notify — ACKs included.
         for char in chars where char.properties.contains(.notify) {
             peripheral.setNotifyValue(true, for: char)

@@ -52,6 +52,9 @@ struct InputReport {
     let rightStick: (x: Int, y: Int)
     let raw: [UInt8]
 
+    /// Nothing pressed, sticks centered.
+    static let neutral = InputReport(buttons: [], leftStick: (2048, 2048), rightStick: (2048, 2048), raw: [])
+
     /// Parse a USB HID input report payload (report-ID byte already stripped).
     ///
     /// Layout (payload offsets, from NSW2-controller-enabler):

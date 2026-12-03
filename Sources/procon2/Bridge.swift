@@ -45,10 +45,27 @@ enum Bridge {
         }
         RunLoop.current.add(idleTimer, forMode: .default)
 
+        // The virtual gamepad outlives this link and process, so release all
+        // input when either goes away or games keep seeing it held.
+        let releaseInput = {
+            pad.postInputReport(usbInputReport(.neutral, counter: frameCounter))
+            frameCounter &+= 1
+        }
+        ble.onDisconnect = { releaseInput() }
+
+        let signalSources = [SIGINT, SIGTERM].map { number in
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+            source.setEventHandler {
+                releaseInput()
+                pad.disconnect()
+                exit(0)
+            }
+            source.resume()
+            return source
+        }
+
         ble.start(onReady: {
-            // The 0x30 command's semantics on the 7FDF channel are not yet
-            // understood (it changes LEDs *and* sleep behavior in unexpected
-            // ways) — only send it when the user explicitly opts in.
             if ledBits != 0 {
                 var attempts = 0
                 let ledTimer = Timer(timeInterval: 1.0, repeats: true) { timer in
@@ -64,25 +81,28 @@ enum Bridge {
         }, onReport: { data in
             guard let report = BLEController.translate(bleData: data) else { return }
 
-            // Re-encode as the wired controller's USB input report (ID 0x09).
-            var buf = [UInt8](repeating: 0, count: 64)
-            buf[0] = 0x09
-            buf[1] = frameCounter
+            pad.postInputReport(usbInputReport(report, counter: frameCounter))
             frameCounter &+= 1
-            buf[2] = 0x1F // constant observed on the wired controller
-
-            let bits = report.buttons.rawValue
-            buf[3] = UInt8(bits & 0xFF)
-            buf[4] = UInt8((bits >> 8) & 0xFF)
-            buf[5] = UInt8((bits >> 16) & 0xFF)
-
-            pack12(report.leftStick.x, report.leftStick.y, into: &buf, at: 6)
-            pack12(report.rightStick.x, report.rightStick.y, into: &buf, at: 9)
-
-            pad.postInputReport(buf)
         })
 
-        CFRunLoopRun()
+        withExtendedLifetime(signalSources) { CFRunLoopRun() }
+    }
+
+    /// Encode as the wired controller's USB input report (ID 0x09).
+    static func usbInputReport(_ report: InputReport, counter: UInt8) -> [UInt8] {
+        var buf = [UInt8](repeating: 0, count: 64)
+        buf[0] = 0x09
+        buf[1] = counter
+        buf[2] = 0x1F // constant observed on the wired controller
+
+        let bits = report.buttons.rawValue
+        buf[3] = UInt8(bits & 0xFF)
+        buf[4] = UInt8((bits >> 8) & 0xFF)
+        buf[5] = UInt8((bits >> 16) & 0xFF)
+
+        pack12(report.leftStick.x, report.leftStick.y, into: &buf, at: 6)
+        pack12(report.rightStick.x, report.rightStick.y, into: &buf, at: 9)
+        return buf
     }
 
     /// Re-wrap a USB haptic output report (ID 0x02: state at [1], 5-byte LRA
