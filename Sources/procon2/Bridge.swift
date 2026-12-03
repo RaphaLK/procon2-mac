@@ -69,9 +69,7 @@ enum Bridge {
             if ledBits != 0 {
                 var attempts = 0
                 let ledTimer = Timer(timeInterval: 1.0, repeats: true) { timer in
-                    // SET_LED, BlueRetro format: cmd 0x09, req 0x91, int BLE 0x01, sub 0x07
-                    ble.send([0x09, 0x91, 0x01, 0x07, 0x00, 0x08, 0x00, 0x00,
-                              ledBits, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+                    ble.send(BLEController.setLEDCommand(ledBits))
                     attempts += 1
                     if attempts >= 5 { timer.invalidate() }
                 }

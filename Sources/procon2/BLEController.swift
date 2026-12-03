@@ -40,6 +40,13 @@ final class BLEController: NSObject {
         central = CBCentralManager(delegate: self, queue: nil)
     }
 
+    /// SET_LED per BlueRetro sw2.h: cmd 0x09, request 0x91, interface 0x01 (BLE),
+    /// sub 0x07, 8-byte payload starting with the player LED bitmask.
+    static func setLEDCommand(_ bits: UInt8) -> [UInt8] {
+        [0x09, 0x91, 0x01, 0x07, 0x00, 0x08, 0x00, 0x00,
+         bits, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    }
+
     /// Send a command to the controller's command channel.
     func send(_ bytes: [UInt8]) {
         guard let peripheral, let outputChar else { return }

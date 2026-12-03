@@ -103,24 +103,15 @@ case "ble":
     CFRunLoopRun()
 
 case "ledtest":
-    // Guided experiment: try candidate LED-command framings over the BLE
-    // command channel while listening on the response characteristic.
-    // Candidates derive from the console's real USB traffic (HHL capture):
-    // LED = cmd 0x09 sub 0x07, marker 0x91; finish-pairing = 0x03 sub 0x0C.
-    // BLE SET_LED per BlueRetro sw2.h: [cmd=0x09, type=0x91(REQ), int=0x01(BLE),
-    // sub=0x07, 00, len=0x08, 00, 00, value, 00×7] to the 649D4AC9 channel.
-    func setLED(_ value: UInt8) -> [UInt8] {
-        var cmd = [UInt8](repeating: 0, count: 16)
-        cmd[0] = 0x09; cmd[1] = 0x91; cmd[2] = 0x01; cmd[3] = 0x07; cmd[5] = 0x08; cmd[8] = value
-        return cmd
-    }
+    // Cycle the player LEDs over the BLE command channel while logging every
+    // other notify characteristic.
     let candidates: [(String, [UInt8])] = [
-        ("SET_LED value 0x01 — expect leftmost only", setLED(0x01)),
-        ("SET_LED value 0x02 — expect 2nd only", setLED(0x02)),
-        ("SET_LED value 0x04 — expect 3rd only", setLED(0x04)),
-        ("SET_LED value 0x08 — expect 4th only", setLED(0x08)),
-        ("SET_LED value 0x0F — expect ALL FOUR", setLED(0x0F)),
-        ("SET_LED value 0x01 — back to leftmost", setLED(0x01)),
+        ("SET_LED value 0x01 — expect leftmost only", BLEController.setLEDCommand(0x01)),
+        ("SET_LED value 0x02 — expect 2nd only", BLEController.setLEDCommand(0x02)),
+        ("SET_LED value 0x04 — expect 3rd only", BLEController.setLEDCommand(0x04)),
+        ("SET_LED value 0x08 — expect 4th only", BLEController.setLEDCommand(0x08)),
+        ("SET_LED value 0x0F — expect ALL FOUR", BLEController.setLEDCommand(0x0F)),
+        ("SET_LED value 0x01 — back to leftmost", BLEController.setLEDCommand(0x01)),
     ]
     let ble = BLEController()
     var reportCount = 0
