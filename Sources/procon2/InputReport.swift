@@ -121,13 +121,4 @@ struct InputReport {
         buf[i + 1] = UInt8((x >> 8) | ((y & 0x0F) << 4))
         buf[i + 2] = UInt8(y >> 4)
     }
-
-    var summaryLine: String {
-        let names = buttons.pressedNames
-        let buttonText = names.isEmpty ? "—" : names.joined(separator: " ")
-        return String(
-            format: "L(%4d,%4d) R(%4d,%4d)  %@",
-            leftStick.x, leftStick.y, rightStick.x, rightStick.y, buttonText
-        )
-    }
 }
