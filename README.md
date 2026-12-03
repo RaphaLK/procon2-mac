@@ -50,41 +50,12 @@ procon2 <command>
 Typical flow: plug the controller in via USB-C → `procon2 enable` →
 `procon2 monitor` to verify → play.
 
-## Protocol notes
+## Controller reference
 
-All knowledge comes from community reverse engineering:
-[ikz87/NSW2-controller-enabler](https://github.com/ikz87/NSW2-controller-enabler),
-[Nohzockt/Switch2-Controllers](https://github.com/Nohzockt/Switch2-Controllers),
-[dannydarvish/Switch2ProMac](https://github.com/dannydarvish/Switch2ProMac).
-
-- USB IDs: VID `057E`, PID `2069` (Pro 2), `2073` (NSO GameCube), `2066`/`2067` (Joy-Con 2)
-- Interface 0 = HID (silent until enabled), interface 1 = vendor bulk
-  (EP `0x02` OUT / `0x82` IN), interfaces 2-4 = USB audio (headphone jack)
-- Init = 13 commands on the bulk OUT pipe; replies echo the command ID
-  with status `0x01`
-- Input report (ID `0x09`, ~60 Hz), payload offsets after the ID byte:
-  - `[0]` frame counter, `[2..4]` button bits (measured on hardware — see below)
-  - `[5..7]` left stick, `[8..10]` right stick — packed 12-bit X/Y, center ≈ 2048
-  - `[16..17]` timer, `[22..]` IMU (gyro/accel)
-- Output report ID `0x02` (63 bytes) on the HID interface carries HD-haptic
-  frames: `data[0] = 0x50|counter` (4-bit rolling counter), `data[1..5]` =
-  5-byte encoded frame for the left actuator, mirrored at `data[16..21]` for
-  the right; streamed every ~4ms, all-zero frame stops. (Format from
-  HandHeldLegend's procon2tool.)
-- macOS gotcha: `IOHIDDeviceSetReport` needs the buffer to INCLUDE the
-  report-ID byte for numbered reports — without it the firmware silently
-  drops the report while the call still returns success.
-- The HID report descriptor declares a standard Game Pad collection:
-  21 buttons in bit order + X/Y/Rx/Rz 12-bit axes. The D-pad is **buttons,
-  not a hat switch**.
-
-Button field, measured with `procon2 learn` (differs from the BLE layout!):
-
-| Byte | bit0 | bit1 | bit2 | bit3 | bit4 | bit5 | bit6 | bit7 |
-|---|---|---|---|---|---|---|---|---|
-| `[2]` | B | A | Y | X | R | ZR | + | RStick |
-| `[3]` | D-Down | D-Right | D-Left | D-Up | L | ZL | − | LStick |
-| `[4]` | Home | Capture | GR | GL | C | | | |
+- [Hardware](docs/controller.md): specifications, USB IDs and interfaces
+- [Reports](docs/reports.md): buttons, sticks, motion, battery and rumble data
+- [Commands](docs/commands.md): startup sequence, and commands never to send
+- [Bluetooth](docs/bluetooth.md): discovery, channels and pairing
 
 ## Auto-enable at login
 
@@ -102,10 +73,8 @@ ProCon 2 ──BLE──▶ procon2 bridge ──feature report 0x7F──▶ Vi
                        └──rumble via GetReport(0x7F)◀──     PID 2069) ──▶ games
 ```
 
-- **BLE**: the controller's custom Nintendo GATT service
-  (`AB7DE9BE-…-7FD0`); subscribe to the notify characteristic and input
-  streams immediately. BLE report: buttons u32-LE at `[4..7]` (different bit
-  order than USB!), sticks packed 12-bit at `[10..15]`.
+- **BLE**: the controller streams input over a custom Nintendo service. See
+  [docs/bluetooth.md](docs/bluetooth.md).
 - **Virtual gamepad**: a DriverKit extension (`VirtualPad/`) publishes an
   `IOUserHIDDevice` with the real controller's descriptor + one extra vendor
   **feature report `0x7F`** used as control channel. `SetReport(feature 0x7F)`
@@ -132,6 +101,7 @@ ProCon 2 ──BLE──▶ procon2 bridge ──feature report 0x7F──▶ Vi
 - [x] Wireless HD rumble: games' 5-byte LRA haptic frames pass through the
   virtual pad to the BLE rumble characteristic verbatim (8ms poll cadence,
   idle-frame safety stop). Feels identical to wired.
+- [x] Player LED over BLE
 - [ ] Gyro/IMU forwarding over the bridge
 - [ ] Battery level reporting
 
@@ -140,9 +110,11 @@ ProCon 2 ──BLE──▶ procon2 bridge ──feature report 0x7F──▶ Vi
 Protocol knowledge builds on
 [ikz87/NSW2-controller-enabler](https://github.com/ikz87/NSW2-controller-enabler),
 [Nohzockt/Switch2-Controllers](https://github.com/Nohzockt/Switch2-Controllers),
-[HandheldLegend/procon2tool](https://handheldlegend.github.io/procon2tool/), and
-especially [darthcloud/BlueRetro](https://github.com/darthcloud/BlueRetro) —
-plus measurements from real hardware documented here and in
+[HandheldLegend/procon2tool](https://handheldlegend.github.io/procon2tool/),
+[ndeadly/switch2_controller_research](https://github.com/ndeadly/switch2_controller_research),
+[dannydarvish/Switch2ProMac](https://github.com/dannydarvish/Switch2ProMac) and
+especially [darthcloud/BlueRetro](https://github.com/darthcloud/BlueRetro), plus
+measurements from real hardware documented in [docs](docs/controller.md) and
 `procon2-mapping.json`.
 
 This project is not affiliated with or endorsed by Nintendo. "Nintendo
@@ -150,17 +122,3 @@ Switch" is a trademark of Nintendo. Use at your own risk; poking undocumented
 firmware commands can change controller state (see CONTRIBUTING.md).
 
 Licensed under the [MIT License](LICENSE).
-- [x] Player LED over BLE — solved via [BlueRetro](https://github.com/darthcloud/BlueRetro)'s
-  sw2 implementation (the authoritative SW2 BLE reference). Key facts:
-  - BLE commands use the **same IDs as USB** and the same `0x91` request
-    marker; only the interface byte differs (`0x00`=USB, `0x01`=BLE).
-    SET_LED = `09 91 01 07 00 08 00 00 <bitmask>`.
-  - The Nintendo service channel map (by ATT handle order):
-    `…7FD2` input (notify) · `7492866C…` secondary status (notify) ·
-    `CC483F51…B05` rumble out · `649D4AC9…` **command channel** ·
-    `3DACBC7E…B379` rumble+command combo · `C765A961…` command ACKs.
-  - Rumble uses LRA op frames (`sw2_lra_ops_t`: freq/amp packed ops, ~4ms
-    cadence) on the rumble characteristic — see BlueRetro `sw2.h`.
-  - Beware: other community scripts send `30 01 00 30 …` as "SET_LED" to the
-    wrong characteristic — that's misread protocol (0x01 is the *response*
-    marker) and produces undefined behavior.

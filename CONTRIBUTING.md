@@ -40,7 +40,7 @@ controllers likely work for the USB path; reports welcome). Useful tools that
 ship in the CLI:
 
 - `procon2 monitor --raw` — hex view of USB input reports, changed bytes
-  highlighted. This is how the button table in the README was measured.
+  highlighted. This is how the USB button table in `docs/reports.md` was measured.
 - `procon2 learn` — interactive wizard that maps buttons to report bits and
   writes `procon2-mapping.json`.
 - `procon2 ble --raw` — the same for Bluetooth LE notifications.
@@ -57,11 +57,12 @@ ship in the CLI:
   [HandheldLegend's captures](https://docs.handheldlegend.com/s/link-zone/doc/pro-controller-2-docs-dhmeoEZ0iF)
   are ground truth for USB.
 - When you discover something new (a command, a report field, a quirk),
-  document it in the README's protocol notes section in the same style —
+  document it in the matching page under `docs/` in the same style —
   byte offsets, exact frames, and how you verified it.
 - The BLE and USB command sets share IDs and the `0x91` request marker but
   differ in the interface byte (`0x00` USB / `0x01` BLE) and transport
-  channels. See the README channel map before adding commands.
+  channels. See `docs/commands.md` and `docs/bluetooth.md` before
+  adding commands.
 
 ## Open work
 

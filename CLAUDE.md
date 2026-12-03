@@ -17,6 +17,16 @@ a DriverKit virtual gamepad for wireless play (`VirtualPad`).
 - Pull requests from a fork target the original by default. Open one against
   `upstream` only when explicitly asked.
 
+## Controller reference
+
+Read the relevant page before changing protocol code, and update it when you
+learn something new.
+
+- `docs/controller.md`: hardware specs, USB IDs and interfaces
+- `docs/reports.md`: input and rumble report layouts, button bits
+- `docs/commands.md`: command format, startup sequence, commands never to send
+- `docs/bluetooth.md`: discovery, channels, pairing, timing
+
 ## Testing
 
 - Tests live in `Tests/procon2Tests/`. Cover logic that doesn't need hardware.
