@@ -87,8 +87,7 @@ case "bridge":
 case "ble":
     let rawMode = arguments.contains("--raw")
     let ble = BLEController()
-    var calibration: StickCalibration?
-    var samples: [InputReport] = []
+    let liveView = LiveInputView()
     var lastRaw: [UInt8] = []
     ble.start { data in
         if rawMode {
@@ -99,18 +98,7 @@ case "ble":
             }
             return
         }
-        guard let report = InputReport.parse(bleData: data) else { return }
-        if calibration == nil {
-            samples.append(report)
-            if samples.count == 1 { print("Calibrating stick centers — hands off the sticks...") }
-            if samples.count >= 60 {
-                calibration = StickCalibration(idleSamples: samples)
-                print("Calibrated. Live wireless input:")
-            }
-            return
-        }
-        print("\r\u{1B}[K\(calibration!.summaryLine(for: report))", terminator: "")
-        fflush(stdout)
+        if let report = InputReport.parse(bleData: data) { liveView.show(report) }
     }
     CFRunLoopRun()
 

@@ -22,6 +22,7 @@ final class HIDMonitor {
     private var reportBuffers: [ReportBuffer] = []
     private var lastRaw: [UInt8] = []
     private let rawMode: Bool
+    private let liveView = LiveInputView()
 
     init(rawMode: Bool) {
         self.rawMode = rawMode
@@ -134,24 +135,9 @@ final class HIDMonitor {
         if rawMode {
             printRawDiff(reportID: reportID, payload: payload)
         } else if let report = InputReport.parse(payload: Array(payload.dropFirst())) {
-            if calibration == nil {
-                centerSamples.append(report)
-                if centerSamples.count == 1 {
-                    print("Calibrating stick centers — hands off the sticks for a second...")
-                }
-                if centerSamples.count >= 60 {
-                    calibration = StickCalibration(idleSamples: centerSamples)
-                    print("Calibrated. Live input:")
-                }
-                return
-            }
-            print("\r\u{1B}[K\(calibration!.summaryLine(for: report))", terminator: "")
-            fflush(stdout)
+            liveView.show(report)
         }
     }
-
-    private var centerSamples: [InputReport] = []
-    private var calibration: StickCalibration?
 
     /// Hex view that highlights bytes which changed since the last report —
     /// the fastest way to find where a button lives in the report.
