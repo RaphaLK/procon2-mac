@@ -1,11 +1,25 @@
 import Foundation
 import IOKit.hid
 
+/// Heap buffer for IOKit input report callbacks. IOKit keeps the raw pointer, so
+/// it must stay valid for as long as the callback is registered.
+final class ReportBuffer {
+    let size = 512
+    let pointer: UnsafeMutablePointer<UInt8>
+
+    init() {
+        pointer = .allocate(capacity: size)
+        pointer.initialize(repeating: 0, count: size)
+    }
+
+    deinit { pointer.deallocate() }
+}
+
 /// Reads input reports from the (already enabled) controller via IOHIDManager
 /// and prints a live decoded view — or a raw hex diff view for protocol work.
 final class HIDMonitor {
     private let manager: IOHIDManager
-    private var reportBuffer = [UInt8](repeating: 0, count: 512)
+    private var reportBuffers: [ReportBuffer] = []
     private var lastRaw: [UInt8] = []
     private let rawMode: Bool
 
@@ -21,9 +35,20 @@ final class HIDMonitor {
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         IOHIDManagerSetDeviceMatchingMultiple(manager, Self.matchingDicts as CFArray)
         IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-        let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>
+        let devices = physicalDevices(in: manager)
         IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-        return !(devices?.isEmpty ?? true)
+        return !devices.isEmpty
+    }
+
+    /// The bridge's virtual gamepad shares the real controller's VID/PID and
+    /// differs only by serial number.
+    static func isVirtual(_ device: IOHIDDevice) -> Bool {
+        IOHIDDeviceGetProperty(device, kIOHIDSerialNumberKey as CFString) as? String
+            == VirtualPadClient.serialNumber
+    }
+
+    static func physicalDevices(in manager: IOHIDManager) -> [IOHIDDevice] {
+        ((IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>) ?? []).filter { !isVirtual($0) }
     }
 
     /// Returns true if the controller is actually streaming input reports —
@@ -34,26 +59,31 @@ final class HIDMonitor {
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         IOHIDManagerSetDeviceMatchingMultiple(manager, Self.matchingDicts as CFArray)
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
+        defer {
+            IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
+            IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        }
         guard IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
             return false
         }
 
-        var buffer = [UInt8](repeating: 0, count: 512)
         let callback: IOHIDReportCallback = { context, _, _, _, _, _, _ in
             let flag = Unmanaged<Flag>.fromOpaque(context!).takeUnretainedValue()
             flag.gotReport = true
             CFRunLoopStop(CFRunLoopGetCurrent())
         }
         let flagPtr = Unmanaged.passUnretained(flag).toOpaque()
-        for device in (IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>) ?? [] {
-            buffer.withUnsafeMutableBufferPointer { buf in
-                IOHIDDeviceRegisterInputReportCallback(device, buf.baseAddress!, buf.count, callback, flagPtr)
-            }
+        let registered = physicalDevices(in: manager).map { ($0, ReportBuffer()) }
+        for (device, buffer) in registered {
+            IOHIDDeviceRegisterInputReportCallback(device, buffer.pointer, buffer.size, callback, flagPtr)
         }
-        CFRunLoopRunInMode(.defaultMode, timeout, false)
-        IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
-        IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-        return flag.gotReport
+        return withExtendedLifetime((registered, flag)) {
+            CFRunLoopRunInMode(.defaultMode, timeout, false)
+            for (device, buffer) in registered {
+                IOHIDDeviceRegisterInputReportCallback(device, buffer.pointer, buffer.size, nil, nil)
+            }
+            return flag.gotReport
+        }
     }
 
     static var matchingDicts: [[String: Int]] {
@@ -84,6 +114,7 @@ final class HIDMonitor {
     }
 
     private func attach(device: IOHIDDevice) {
+        guard !Self.isVirtual(device) else { return }
         let product = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String ?? "controller"
         log("Reading from: \(product)")
 
@@ -94,9 +125,9 @@ final class HIDMonitor {
         }
 
         let this = Unmanaged.passUnretained(self).toOpaque()
-        reportBuffer.withUnsafeMutableBufferPointer { buf in
-            IOHIDDeviceRegisterInputReportCallback(device, buf.baseAddress!, buf.count, inputCallback, this)
-        }
+        let buffer = ReportBuffer()
+        reportBuffers.append(buffer)
+        IOHIDDeviceRegisterInputReportCallback(device, buffer.pointer, buffer.size, inputCallback, this)
     }
 
     private func handle(reportID: UInt32, payload: [UInt8]) {

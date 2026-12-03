@@ -12,6 +12,14 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
+/// The HID device is present even before the handshake, so check for actual input.
+func enableIfSilent() {
+    guard !HIDMonitor.receivesReports(timeout: 1.5) else { return }
+    log("No input from the controller yet — running `enable` first...")
+    do { _ = try USBEnabler().enable() } catch { fail("\(error)") }
+    Thread.sleep(forTimeInterval: 1.0)
+}
+
 let usage = """
 procon2 — Nintendo Switch 2 Pro Controller support for macOS
 
@@ -65,11 +73,7 @@ case "enable":
 
 case "monitor":
     let raw = arguments.contains("--raw")
-    if !HIDMonitor.devicePresent() {
-        log("No enabled controller found — running `enable` first...")
-        do { _ = try USBEnabler().enable() } catch { fail("\(error)") }
-        Thread.sleep(forTimeInterval: 1.0)
-    }
+    enableIfSilent()
     HIDMonitor(rawMode: raw).run()
 
 case "bridge":
@@ -150,11 +154,7 @@ case "ledtest":
     CFRunLoopRun()
 
 case "learn":
-    if !HIDMonitor.devicePresent() {
-        log("No enabled controller found — running `enable` first...")
-        do { _ = try USBEnabler().enable() } catch { fail("\(error)") }
-        Thread.sleep(forTimeInterval: 1.0)
-    }
+    enableIfSilent()
     LearnWizard(wide: arguments.contains("--wide")).run()
 
 case "daemon":

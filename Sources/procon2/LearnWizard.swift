@@ -29,7 +29,7 @@ final class LearnWizard {
     }
 
     private let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
-    private var reportBuffer = [UInt8](repeating: 0, count: 512)
+    private var reportBuffers: [ReportBuffer] = []
 
     /// Buttons live in the head of the report; the tail is IMU (gyro/accel)
     /// data that drifts slowly and would poison detection. `--wide` lifts the
@@ -74,15 +74,16 @@ final class LearnWizard {
     }
 
     private func attach(device: IOHIDDevice) {
+        guard !HIDMonitor.isVirtual(device) else { return }
         let callback: IOHIDReportCallback = { context, _, _, _, _, report, reportLength in
             let wizard = Unmanaged<LearnWizard>.fromOpaque(context!).takeUnretainedValue()
             let bytes = Array(UnsafeBufferPointer(start: report, count: reportLength)).dropFirst()
             wizard.handle(payload: Array(bytes))
         }
         let this = Unmanaged.passUnretained(self).toOpaque()
-        reportBuffer.withUnsafeMutableBufferPointer { buf in
-            IOHIDDeviceRegisterInputReportCallback(device, buf.baseAddress!, buf.count, callback, this)
-        }
+        let buffer = ReportBuffer()
+        reportBuffers.append(buffer)
+        IOHIDDeviceRegisterInputReportCallback(device, buffer.pointer, buffer.size, callback, this)
     }
 
     private func handle(payload: [UInt8]) {

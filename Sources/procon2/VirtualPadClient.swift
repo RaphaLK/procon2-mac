@@ -12,6 +12,7 @@ struct ProcError: Error, CustomStringConvertible {
 ///   - GetReport(feature 0x7F) drains the latest rumble report from games
 final class VirtualPadClient {
     static let controlReportID: CFIndex = 0x7F
+    static let serialNumber = "procon2-virtual"
 
     private var device: IOHIDDevice?
     private var manager: IOHIDManager?
@@ -25,7 +26,7 @@ final class VirtualPadClient {
         IOHIDManagerSetDeviceMatching(manager, [
             kIOHIDVendorIDKey: ProCon2.vendorID,
             kIOHIDProductIDKey: ProCon2.ProductID.proController2.rawValue,
-            kIOHIDSerialNumberKey: "procon2-virtual",
+            kIOHIDSerialNumberKey: Self.serialNumber,
         ] as CFDictionary)
         IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
         guard let device = (IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>)?.first else {

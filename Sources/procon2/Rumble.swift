@@ -14,7 +14,7 @@ final class Rumble {
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         IOHIDManagerSetDeviceMatchingMultiple(manager, HIDMonitor.matchingDicts as CFArray)
         IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-        guard let device = (IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>)?.first,
+        guard let device = HIDMonitor.physicalDevices(in: manager).first,
               IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
             IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
             return false
