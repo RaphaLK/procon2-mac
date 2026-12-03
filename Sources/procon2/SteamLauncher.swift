@@ -27,6 +27,13 @@ enum SteamLauncher {
 
     static let steamBinary = "/Applications/Steam.app/Contents/MacOS/steam_osx"
 
+    /// The environment Steam is started with: the caller's, plus SDL settings.
+    static func environment(from base: [String: String]) -> [String: String] {
+        var env = base
+        env["SDL_GAMECONTROLLERCONFIG"] = sdlMapping
+        return env
+    }
+
     static func launch() {
         guard FileManager.default.fileExists(atPath: steamBinary) else {
             fail("Steam not found at \(steamBinary). Install Steam first.")
@@ -42,9 +49,7 @@ enum SteamLauncher {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: steamBinary)
-        var env = ProcessInfo.processInfo.environment
-        env["SDL_GAMECONTROLLERCONFIG"] = sdlMapping
-        process.environment = env
+        process.environment = environment(from: ProcessInfo.processInfo.environment)
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
 

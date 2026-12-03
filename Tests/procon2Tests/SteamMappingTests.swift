@@ -23,4 +23,10 @@ final class SteamMappingTests: XCTestCase {
             .compactMap { Int($0.dropFirst()) }
         XCTAssertEqual(buttons.sorted(), Array(0...20))
     }
+
+    func testEnvironmentAddsMappingAndKeepsExistingValues() {
+        let env = SteamLauncher.environment(from: ["HOME": "/Users/test"])
+        XCTAssertEqual(env["HOME"], "/Users/test")
+        XCTAssertEqual(env["SDL_GAMECONTROLLERCONFIG"], SteamLauncher.sdlMapping)
+    }
 }
