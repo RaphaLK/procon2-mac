@@ -14,6 +14,8 @@ the controller becomes a normal HID device that Steam and other apps can read.
 
 ## Quick start
 
+Requires macOS 14 or later.
+
 **Wired play** (no Apple Developer account needed):
 
 ```sh
@@ -42,9 +44,11 @@ procon2 <command>
 | `procon2 enable` | Send the init handshake to a USB-connected controller (`-v` for protocol replies) |
 | `procon2 monitor` | Live decoded view of buttons + sticks (`--raw` for a hex diff view) |
 | `procon2 daemon` | Stay running and auto-enable any Switch 2 controller that gets plugged in |
+| `procon2 bridge` | Wireless play: forward a Bluetooth controller to the virtual gamepad (needs the driver) |
+| `procon2 ble` | Connect over Bluetooth LE and show live input (`--raw` for a hex view) |
 | `procon2 rumble [secs]` | Play an HD-haptic test pattern |
 | `procon2 learn` | Interactive wizard that maps the report layout from button presses |
-| `procon2 steam` | Launch Steam with an SDL mapping for the controller |
+| `procon2 steam` | Launch Steam with an SDL mapping for the controller (quit Steam first) |
 | `procon2 status` | Report USB + HID state |
 
 Typical flow: plug the controller in via USB-C → `procon2 enable` →
@@ -59,10 +63,42 @@ Typical flow: plug the controller in via USB-C → `procon2 enable` →
 
 ## Auto-enable at login
 
-A LaunchAgent (`~/Library/LaunchAgents/com.procon2.daemon.plist`) runs
-`procon2 daemon` at login so the controller is enabled the moment it is
-plugged in. Logs: `~/Library/Logs/procon2.log`. Disable with
-`launchctl bootout gui/$UID/com.procon2.daemon`.
+To enable the controller whenever it is plugged in, run `procon2 daemon` at
+login with a LaunchAgent. With `procon2` installed on your `PATH`, create it:
+
+```sh
+mkdir -p ~/Library/LaunchAgents ~/Library/Logs
+cat > ~/Library/LaunchAgents/com.procon2.daemon.plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.procon2.daemon</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$(command -v procon2)</string>
+    <string>daemon</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>$HOME/Library/Logs/procon2.log</string>
+  <key>StandardErrorPath</key>
+  <string>$HOME/Library/Logs/procon2.log</string>
+</dict>
+</plist>
+EOF
+```
+
+Then load it:
+
+```sh
+launchctl bootstrap gui/$UID ~/Library/LaunchAgents/com.procon2.daemon.plist
+```
+
+Logs go to `~/Library/Logs/procon2.log`. To turn it off, run
+`launchctl bootout gui/$UID/com.procon2.daemon` and delete the plist.
 
 ## Wireless (Phases 2+3) — how it works
 
@@ -83,10 +119,9 @@ ProCon 2 ──BLE──▶ procon2 bridge ──feature report 0x7F──▶ Vi
   user-client entitlements (`allow-any-userclient-access`,
   `userclient-access`) require Apple approval, but plain HID report I/O
   needs none.
-- Setup: build `VirtualPad/VirtualPad.xcodeproj` (paid Apple Developer team
-  needed for DriverKit signing; the HID family capabilities auto-provision),
-  copy `ProCon2VirtualPad.app` to `/Applications`, run once, approve in
-  System Settings. Then `procon2 bridge` — no sudo.
+- **Setup**: build and install the driver as described in
+  [CONTRIBUTING.md](CONTRIBUTING.md#building), then run `procon2 bridge`
+  (no sudo).
 - Gotchas discovered: the embedded dext's folder name must equal its bundle
   identifier; sysextd's upgrade-replace flow can wedge (fresh bundle ID
   sidesteps it); dexts log invisibly to `log show` — debug via `ioreg`.
