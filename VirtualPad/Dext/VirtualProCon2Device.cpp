@@ -153,13 +153,14 @@ kern_return_t VirtualProCon2Device::getReport(IOMemoryDescriptor * report,
 {
     kern_return_t result = kIOReturnUnsupported;
 
-    if (reportType == kIOHIDReportTypeFeature && report) {
+    // The low byte of options is the requested report ID.
+    if (reportType == kIOHIDReportTypeFeature && (options & 0xFF) == kControlReportID && report) {
         uint64_t address = 0;
         IOMemoryMap * map = nullptr;
         if (report->CreateMapping(0, 0, 0, 0, 0, &map) == kIOReturnSuccess && map) {
             address = map->GetAddress();
             uint64_t length = map->GetLength();
-            if (address && length >= 2) {
+            if (address && length >= 10) { // header size, see layout below
                 uint8_t * out = reinterpret_cast<uint8_t *>(address);
                 // Layout: [0]=0x7F, [1]=rumble length, [2..9]=sequence,
                 // [10..]=latest rumble report bytes.
