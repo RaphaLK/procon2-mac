@@ -29,4 +29,9 @@ final class SteamMappingTests: XCTestCase {
         XCTAssertEqual(env["HOME"], "/Users/test")
         XCTAssertEqual(env["SDL_GAMECONTROLLERCONFIG"], SteamLauncher.sdlMapping)
     }
+
+    func testEnvironmentTurnsOffGameControllerBackend() {
+        let env = SteamLauncher.environment(from: ["SDL_JOYSTICK_MFI": "1"])
+        XCTAssertEqual(env["SDL_JOYSTICK_MFI"], "0")
+    }
 }

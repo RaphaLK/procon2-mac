@@ -31,6 +31,10 @@ enum SteamLauncher {
     static func environment(from base: [String: String]) -> [String: String] {
         var env = base
         env["SDL_GAMECONTROLLERCONFIG"] = sdlMapping
+        // On macOS 27, Apple's GameController framework reportedly claims this
+        // controller without making it usable, and SDL skips claimed devices.
+        // Turning that backend off makes SDL read the controller directly.
+        env["SDL_JOYSTICK_MFI"] = "0"
         return env
     }
 
